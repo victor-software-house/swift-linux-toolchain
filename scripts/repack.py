@@ -52,7 +52,7 @@ def official_urls(version: str, distro: str, arch: str) -> tuple[str, str]:
             distro_dot = f"ubuntu{digits[:2]}.{digits[2:]}"
 
     tag = f"swift-{version}-RELEASE"
-    distro_slug = distro_dot.replace(".", "")
+    distro_slug = f"{distro_dot.replace('.', '')}{arch_suffix}"
     filename = f"{tag}-{distro_dot}{arch_suffix}.tar.gz"
     base = f"https://download.swift.org/swift-{version}-release/{distro_slug}/{tag}/{filename}"
     return base, f"{base}.sig"

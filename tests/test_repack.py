@@ -58,6 +58,21 @@ def build_synthetic_tar(
 
 
 class RepackTests(unittest.TestCase):
+    def test_official_urls_x86_64_and_aarch64(self) -> None:
+        x64_url, x64_sig = repack.official_urls("6.4.4", "ubuntu26.04", "x86_64")
+        self.assertEqual(
+            x64_url,
+            "https://download.swift.org/swift-6.4.4-release/ubuntu2604/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-ubuntu26.04.tar.gz",
+        )
+        self.assertEqual(x64_sig, f"{x64_url}.sig")
+
+        arm_url, arm_sig = repack.official_urls("6.4.3", "ubuntu2604", "aarch64")
+        self.assertEqual(
+            arm_url,
+            "https://download.swift.org/swift-6.4.3-release/ubuntu2604-aarch64/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE-ubuntu26.04-aarch64.tar.gz",
+        )
+        self.assertEqual(arm_sig, f"{arm_url}.sig")
+
     def test_classify_covers_all_9_components_disjointly(self) -> None:
         cases = {
             "usr/bin/swift": "core",
