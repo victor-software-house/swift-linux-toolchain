@@ -178,7 +178,11 @@ public func addInts(_ a: Int, _ b: Int) -> Int {
 
     sg_res = run_cmd(["swift", "package", "dump-symbol-graph"], env=env, cwd=pkg)
     sg_dir = next(
-        (line.split("Files written to ", 1)[1].strip() for line in sg_res.stdout.splitlines() if "Files written to " in line),
+        (
+            line.split("Files written to ", 1)[1].strip()
+            for line in (sg_res.stdout + "\n" + sg_res.stderr).splitlines()
+            if "Files written to " in line
+        ),
         "",
     )
     assert sg_dir and (Path(sg_dir) / "SmokeLib.symbols.json").is_file(), f"Missing symbol graph: {sg_res.stdout}"
@@ -243,7 +247,7 @@ def run_layer_smoke(
                 sg_dir = Path(
                     next(
                         line.split("Files written to ", 1)[1].strip()
-                        for line in sg_res.stdout.splitlines()
+                        for line in (sg_res.stdout + "\n" + sg_res.stderr).splitlines()
                         if "Files written to " in line
                     )
                 )
