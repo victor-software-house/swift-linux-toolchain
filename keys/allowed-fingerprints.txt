@@ -1,0 +1,6 @@
+# Pinned OpenPGP fingerprints for official Swift Linux release signatures (.tar.gz.sig).
+# Source: https://www.swift.org/keys/all-keys.asc
+# Swift 6.x Release Signing Key <swift-infrastructure@forums.swift.org> (expires 2028-10-11)
+52BB7E3DE28A71BE22EC05FFEF80A866B47A981F
+# Swift Automatic Signing Key #4 <swift-infrastructure@forums.swift.org> (expires 2027-11-14)
+E813C892820A6FA13755B268F167DF1ACF9CE069
