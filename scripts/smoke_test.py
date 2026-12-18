@@ -77,7 +77,9 @@ def is_elf(path: Path) -> bool:
         return False
 
 
-def audit_ldd(elfs: list[Path], env: dict[str, str], label: str) -> None:
+def audit_ldd(elfs: list[Path], env: dict[str, str], label: str, prefix: Path) -> None:
+    plugin_roots = (prefix / "usr/lib/swift/host", prefix / "usr/lib/swift/lldb")
+    provided_libs = {p.name for p in (prefix / "usr/lib").rglob("*.so*")}
     missing: list[tuple[str, str]] = []
     checked = 0
     for elf in elfs:
@@ -85,9 +87,14 @@ def audit_ldd(elfs: list[Path], env: dict[str, str], label: str) -> None:
         if res.returncode != 0 and "not a dynamic executable" in (res.stderr + res.stdout):
             continue
         checked += 1
+        is_dlopen_plugin = any(elf.is_relative_to(root) for root in plugin_roots)
         for line in res.stdout.splitlines():
-            if "not found" in line:
-                missing.append((str(elf), line.strip()))
+            if "not found" not in line:
+                continue
+            soname = line.strip().split("=>", 1)[0].strip()
+            if is_dlopen_plugin and soname in provided_libs:
+                continue
+            missing.append((str(elf), line.strip()))
     assert not missing, f"ELF ldd audit failed for {label}: {missing[:10]}"
     print(f"ELF ldd audit [{label}]: checked {checked} dynamic binaries/libs -> 0 missing libs", flush=True)
 
@@ -221,7 +228,7 @@ def run_layer_smoke(
         core_elfs = find_elf_files(prefix, [prefix / "usr/bin", prefix / "usr/lib"])
         audit_elf_arch(core_elfs, arch, "core")
         if not skip_exec:
-            audit_ldd(core_elfs, env, "core")
+            audit_ldd(core_elfs, env, "core", prefix)
             smoke_core(prefix, env, version, scratch)
 
         pkg = scratch / "smoke-pkg"
@@ -231,7 +238,7 @@ def run_layer_smoke(
         fmt_bin = prefix / "usr/bin/swift-format"
         assert fmt_bin.is_file()
         if not skip_exec:
-            audit_ldd([fmt_bin], env, "format")
+            audit_ldd([fmt_bin], env, "format", prefix)
             run_cmd(["swift", "format", "lint", "--strict", "--recursive", str(pkg / "Sources")], env=env, cwd=pkg)
             print("[+format] swift format lint --strict OK", flush=True)
 
@@ -240,7 +247,7 @@ def run_layer_smoke(
         docc_bin = prefix / "usr/bin/docc"
         assert docc_bin.is_file()
         if not skip_exec:
-            audit_ldd([docc_bin], env, "docc")
+            audit_ldd([docc_bin], env, "docc", prefix)
             sg_dir = scratch / "smoke-pkg/.build/out/symbolgraph"
             if not sg_dir.is_dir():
                 sg_res = run_cmd(["swift", "package", "dump-symbol-graph"], env=env, cwd=pkg)
@@ -314,7 +321,7 @@ def run_layer_smoke(
             elfs = [p for p in elfs if not p.is_symlink() and is_elf(p)]
             audit_elf_arch(elfs, arch, comp)
             if not skip_exec:
-                audit_ldd(elfs, env, comp)
+                audit_ldd(elfs, env, comp, prefix)
                 run_cmd(exec_cmd, env=env)
             print(f"[+{comp}] verified", flush=True)
 

@@ -34,7 +34,7 @@ jobs:
   repack:
     name: Repack ${{ matrix.arch }}
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         include:
           - arch: x86_64
