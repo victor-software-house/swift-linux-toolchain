@@ -195,7 +195,27 @@ public func addInts(_ a: Int, _ b: Int) -> Int {
     assert sg_dir and (Path(sg_dir) / "SmokeLib.symbols.json").is_file(), f"Missing symbol graph: {sg_res.stdout}"
     print("[core] dump-symbol-graph OK", flush=True)
 
-    run_cmd(["swift", "package", "diagnose-api-breaking-changes", "--baseline-dir", sg_dir], env=env, cwd=pkg)
+    run_cmd(["git", "init", "-q", "-b", "main"], env=env, cwd=pkg)
+    run_cmd(["git", "add", "."], env=env, cwd=pkg)
+    run_cmd(
+        [
+            "git",
+            "-c",
+            "user.name=smoke",
+            "-c",
+            "user.email=smoke@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "-m",
+            "init",
+        ],
+        env=env,
+        cwd=pkg,
+    )
+
+    run_cmd(["swift", "package", "diagnose-api-breaking-changes", "HEAD"], env=env, cwd=pkg)
     print("[core] diagnose-api-breaking-changes OK", flush=True)
 
     run_cmd(["swift", "sdk", "list"], env=env, cwd=pkg)
