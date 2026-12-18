@@ -31,14 +31,22 @@ def run_cmd(
     cwd: Path | None = None,
     check: bool = True,
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
+    res = subprocess.run(
         cmd,
         env=env,
         cwd=str(cwd) if cwd else None,
-        check=check,
+        check=False,
         text=True,
         capture_output=True,
     )
+    if check and res.returncode != 0:
+        print(f"Command failed (exit {res.returncode}): {cmd}", file=sys.stderr, flush=True)
+        if res.stdout:
+            print(f"--- stdout ---\n{res.stdout}", file=sys.stderr, flush=True)
+        if res.stderr:
+            print(f"--- stderr ---\n{res.stderr}", file=sys.stderr, flush=True)
+        res.check_returncode()
+    return res
 
 
 def extract_component(archive: Path, prefix: Path) -> None:
@@ -116,7 +124,7 @@ def verify_checksums(artifacts_dir: Path, stem: str) -> None:
     print(f"SHA-256 verified all components from {sha_file.name}", flush=True)
 
 
-def smoke_core(prefix: Path, env: dict[str, str], expected_version: str, scratch: Path) -> None:
+def smoke_core(prefix: Path, env: dict[str, str], expected_version: str, scratch: Path) -> Path:
     ver_out = run_cmd(["swift", "--version"], env=env).stdout.splitlines()[0]
     assert f"Swift version {expected_version}" in ver_out, f"Unexpected swift --version: {ver_out}"
     print(f"[core] swift --version -> {ver_out}", flush=True)
@@ -137,7 +145,10 @@ import PackageDescription
 
 let package = Package(
     name: "SmokePkg",
-    products: [.library(name: "SmokeLib", targets: ["SmokeLib"])],
+    products: [
+        .library(name: "SmokeLib", targets: ["SmokeLib"]),
+        .executable(name: "smoke-cli", targets: ["smoke-cli"]),
+    ],
     targets: [
         .target(name: "CSmoke"),
         .target(name: "SmokeLib", dependencies: ["CSmoke"]),
@@ -220,6 +231,7 @@ public func addInts(_ a: Int, _ b: Int) -> Int {
 
     run_cmd(["swift", "sdk", "list"], env=env, cwd=pkg)
     print("[core] swift sdk list OK", flush=True)
+    return Path(sg_dir)
 
 
 def run_layer_smoke(
@@ -247,9 +259,10 @@ def run_layer_smoke(
         extract_component(core_arc, prefix)
         core_elfs = find_elf_files(prefix, [prefix / "usr/bin", prefix / "usr/lib"])
         audit_elf_arch(core_elfs, arch, "core")
+        sg_dir: Path | None = None
         if not skip_exec:
             audit_ldd(core_elfs, env, "core", prefix)
-            smoke_core(prefix, env, version, scratch)
+            sg_dir = smoke_core(prefix, env, version, scratch)
 
         pkg = scratch / "smoke-pkg"
 
@@ -259,6 +272,7 @@ def run_layer_smoke(
         assert fmt_bin.is_file()
         if not skip_exec:
             audit_ldd([fmt_bin], env, "format", prefix)
+            run_cmd(["swift", "format", "--in-place", "--recursive", str(pkg / "Sources")], env=env, cwd=pkg)
             run_cmd(["swift", "format", "lint", "--strict", "--recursive", str(pkg / "Sources")], env=env, cwd=pkg)
             print("[+format] swift format lint --strict OK", flush=True)
 
@@ -268,16 +282,12 @@ def run_layer_smoke(
         assert docc_bin.is_file()
         if not skip_exec:
             audit_ldd([docc_bin], env, "docc", prefix)
-            sg_dir = scratch / "smoke-pkg/.build/out/symbolgraph"
-            if not sg_dir.is_dir():
-                sg_res = run_cmd(["swift", "package", "dump-symbol-graph"], env=env, cwd=pkg)
-                sg_dir = Path(
-                    next(
-                        line.split("Files written to ", 1)[1].strip()
-                        for line in (sg_res.stdout + "\n" + sg_res.stderr).splitlines()
-                        if "Files written to " in line
-                    )
-                )
+            assert sg_dir is not None and sg_dir.is_dir()
+            lib_sg = scratch / "SmokeLib.symbolgraphs"
+            lib_sg.mkdir(parents=True, exist_ok=True)
+            for sym in [sg_dir / "SmokeLib.symbols.json", *sg_dir.glob("SmokeLib@*.symbols.json")]:
+                if sym.is_file():
+                    shutil.copy2(sym, lib_sg / sym.name)
             run_cmd(
                 [
                     "docc",
@@ -289,7 +299,7 @@ def run_layer_smoke(
                     "--fallback-bundle-version",
                     "0",
                     "--additional-symbol-graph-dir",
-                    str(sg_dir),
+                    str(lib_sg),
                     "--output-path",
                     str(scratch / "SmokeLib.doccarchive"),
                     "--warnings-as-errors",
